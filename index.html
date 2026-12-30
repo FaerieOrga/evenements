@@ -1024,6 +1024,7 @@ input:-webkit-autofill:focus {
 .date-passee small { grid-column: 2; color: #64748b; font-size: 0.95rem; }
 #filtre-actif { text-align: center; margin-top: 12px; color: #64748b; }
 .tete-accueil { display: none; }
+.ico { margin-right: 6px; }
 
 /* ── TÉLÉPHONE : Missives et Dates toujours visibles, le reste dans un menu ── */
 @media (max-width: 900px) {
@@ -1043,12 +1044,28 @@ input:-webkit-autofill:focus {
   [aria-expanded="true"] .traits::after { top: 0; transform: rotate(-45deg); }
   #notif-menu-dot { top: 8px; right: 6px; }
 
-  /* replié par défaut ; déplié, il garde sa présentation habituelle au-dessus des onglets */
+  /* replié par défaut ; déplié : trois raccourcis, la recherche, puis le compte */
   #menu-accueil { display: none; }
-  #menu-accueil.ouvert { display: block; }
+  #menu-accueil.ouvert { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
   #menu-accueil .titre-accueil { display: none; }
-  #menu-accueil .ligne-compte { margin-bottom: 14px !important; }
-  #menu-accueil button { min-height: 44px; }
+  #menu-accueil .filter-bar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; }
+  #menu-accueil .filter-bar > input, #menu-accueil .filter-bar > select { grid-column: span 3; order: 1; width: 100%; min-width: 0; height: 46px; margin: 0; }
+  #menu-accueil .filter-bar > button {
+    grid-column: span 2; width: 100%; height: 72px; margin: 0; padding: 8px 2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+    background: #eef6f8; border: none; color: var(--ink) !important;
+    font-size: 0.8rem; letter-spacing: 0; text-transform: none; white-space: nowrap;
+  }
+  #menu-accueil .ico { margin: 0; font-size: 1.4rem; line-height: 1; }
+  #menu-accueil .fin-mot { display: none; }
+  #menu-accueil #notif-chat-dot { top: 8px !important; right: calc(50% - 20px) !important; }
+  #menu-accueil .ligne-compte { order: 1; display: block !important; margin: 0 !important; }
+  #header-user-zone { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 10px; }
+  #header-user-zone button { justify-content: center; text-align: center; flex: 1 1 0; min-width: 0; height: 46px; margin: 0; padding: 0 6px; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #header-user-zone .btn-deconnexion {
+    flex: 0 0 100%; height: 44px; margin-bottom: -8px; border: none; background: none; color: var(--ink-light);
+    font-family: 'Crimson Text', serif; font-size: 1rem; letter-spacing: 0; text-transform: none; text-decoration: underline;
+  }
   #home-mobile-tabs { position: sticky; top: 0; z-index: 50; padding-top: 8px; background: #fff; }
 
   /* une seule épaisseur de cadre autour des textes */
@@ -1093,7 +1110,7 @@ input:-webkit-autofill:focus {
         <div id="header-user-zone"></div>
       </div>
       <div class="filter-bar">
-        <input type="text" id="search-input" placeholder="Rechercher un événement..." oninput="filterEvents()" autocomplete="one-time-code" name="search-fantasy-unique-id" spellcheck="false">
+        <input type="text" id="search-input" placeholder="Rechercher..." aria-label="Rechercher un événement" oninput="filterEvents()" autocomplete="one-time-code" name="search-fantasy-unique-id" spellcheck="false">
  
         <select id="filter-type" onchange="filterEvents()">
           <option value="">Tous les types</option>
@@ -1115,12 +1132,12 @@ input:-webkit-autofill:focus {
   <option value="Repas">Repas</option>
   <option value="Réunion">Réunion</option>     
         </select>
-        <button class="btn-ghost" onclick="openCalendrier()">📅 Calendrier</button>
+        <button class="btn-ghost" onclick="openCalendrier()"><span class="ico">📅</span> Calendrier</button>
         <button class="btn-ghost" style="border-color: #58abbc; color: #58abbc; position: relative;" onclick="openChatPublic()">
-          💬 La Taverne
+          <span class="ico">💬</span> La Taverne
           <span class="notif-dot" id="notif-chat-dot" style="display:none; top: -4px; right: -4px;"></span>
         </button>
-        <button class="btn-ghost" onclick="ouvrirNotifications()">🔔 Notifications</button>
+        <button class="btn-ghost" onclick="ouvrirNotifications()"><span class="ico">🔔</span> <span>Notif<span class="fin-mot">ication</span>s</span></button>
       </div>
       </div>
       <div class="mobile-tabs" id="home-mobile-tabs">
@@ -2415,7 +2432,7 @@ function updateHeaderUserZone() {
     const boutonOrga = estAdmin
       ? `<button class="btn-ghost" style="border-color:#58abbc;color:#58abbc" onclick="entrerEspaceOrga()">⚔ Organisation</button>`
       : '';
-    zone.innerHTML = `${boutonOrga}<button class="btn-ghost" onclick="ouvrirEspaceJoueur()" style="position:relative">✦ ${state.user.user_metadata?.prenom || 'Moi'}<span id="header-notif-dot" style="display:none;position:absolute;top:2px;right:2px;width:8px;height:8px;background:var(--red-blood);border-radius:50%"></span></button><button class="btn-ghost" onclick="logoutJoueur()">Déconnexion</button>`;
+    zone.innerHTML = `${boutonOrga}<button class="btn-ghost" onclick="ouvrirEspaceJoueur()" style="position:relative">✦ ${state.user.user_metadata?.prenom || 'Moi'}<span id="header-notif-dot" style="display:none;position:absolute;top:2px;right:2px;width:8px;height:8px;background:var(--red-blood);border-radius:50%"></span></button><button class="btn-ghost btn-deconnexion" onclick="logoutJoueur()">Déconnexion</button>`;
     checkNouveauxMessages().then(() => { const dot = document.getElementById('notif-msg-dot'); const hdot = document.getElementById('header-notif-dot'); if (hdot && dot) hdot.style.display = dot.style.display; });
   } else { zone.innerHTML = `<button class="btn btn-sm" onclick="openAuthModal()">Se connecter</button>`; }
 }
