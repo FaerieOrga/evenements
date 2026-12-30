@@ -1027,6 +1027,18 @@ input:-webkit-autofill:focus {
 .tete-accueil { display: none; }
 .ico { margin-right: 6px; }
 
+/* ── ORDINATEUR : boutons du haut tous pareils ── */
+@media (min-width: 901px) {
+  #header-user-zone { display: flex; align-items: center; gap: 10px; }
+  #public-screen .filter-bar { align-items: center; gap: 10px; }
+  #public-screen .filter-bar > *, #header-user-zone > button { height: 42px; margin: 0; box-sizing: border-box; border-radius: 4px; }
+  #public-screen .filter-bar > input, #public-screen .filter-bar > select { padding-top: 0; padding-bottom: 0; }
+  #public-screen .filter-bar > .btn-ghost, #header-user-zone > .btn-ghost {
+    padding: 0 18px; border: 1px solid var(--gold-light) !important; color: #475569 !important; transform: none;
+  }
+  #public-screen .filter-bar > .btn-ghost:hover, #header-user-zone > .btn-ghost:hover { border-color: #58abbc !important; color: #2b7a8b !important; }
+}
+
 /* ── TÉLÉPHONE : Missives et Dates toujours visibles, le reste dans un menu ── */
 @media (max-width: 900px) {
   #public-screen .parchment { overflow: visible; padding: 8px 16px 24px; }
