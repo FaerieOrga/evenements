@@ -123,7 +123,12 @@
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Événements</title>
+<title>Événements de Faérie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Faérie">
+<meta name="theme-color" content="#58abbc">
   <link rel="icon" href="https://raw.githubusercontent.com/FaerieOrga/images-forum/main/logo32%20copie.jpg" />
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=IM+Fell+English:ital@0;1&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1056,6 +1061,15 @@ input:-webkit-autofill:focus {
   .site-title { font-size: 1.45rem; }
   .site-subtitle { font-size: 0.95rem; }
 }
+
+/* ── NOTIFICATIONS ── */
+#notifs-contenu { font-family: 'Crimson Text', serif; font-size: 1.08rem; line-height: 1.5; color: var(--ink); }
+#notifs-contenu p, #notifs-contenu ol { margin-bottom: 14px; }
+#notifs-contenu ol { padding-left: 22px; }
+#notifs-contenu label { font: inherit; letter-spacing: normal; text-transform: none; color: inherit; margin: 0; display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
+#notifs-contenu input { width: 20px; height: 20px; flex: none; accent-color: #58abbc; }
+.notifs-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.notifs-actions > * { min-height: 44px; }
   
 </style>
 </head>
@@ -1106,6 +1120,7 @@ input:-webkit-autofill:focus {
           💬 La Taverne
           <span class="notif-dot" id="notif-chat-dot" style="display:none; top: -4px; right: -4px;"></span>
         </button>
+        <button class="btn-ghost" onclick="ouvrirNotifications()">🔔 Notifications</button>
       </div>
       </div>
       <div class="mobile-tabs" id="home-mobile-tabs">
@@ -1557,6 +1572,15 @@ input:-webkit-autofill:focus {
     <div id="chat-public-login-msg" style="display:none; text-align:center; font-style:italic; color:var(--red-blood); margin-top:15px; padding: 10px; border: 1px dashed var(--red-blood);">
       Vous devez être connecté à votre compte Faérie pour participer à la discussion.
     </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-notifs">
+  <div class="modal-box">
+    <button class="modal-close" onclick="closeModal('modal-notifs')">✕</button>
+    <div class="modal-title">🔔 Notifications</div>
+    <div id="notifs-contenu"></div>
+    <div class="msg-error" id="err-notifs"></div>
   </div>
 </div>
 
@@ -2381,7 +2405,7 @@ async function doLoginDirect(email, password) {
   if (!error) { state.user = data.user; closeModal('modal-auth'); updateHeaderUserZone(); await loadPublicEvents(); }
 }
 
-async function logoutJoueur() { await sb.auth.signOut(); state.user = null; state.mesInscriptions = []; state.maListeAttente = []; document.getElementById('joueur-screen').style.display = 'none'; document.getElementById('public-screen').style.display = ''; updateHeaderUserZone(); renderPublicEvents(state.events); }
+async function logoutJoueur() { await desactiverNotifications(true); await sb.auth.signOut(); state.user = null; state.mesInscriptions = []; state.maListeAttente = []; document.getElementById('joueur-screen').style.display = 'none'; document.getElementById('public-screen').style.display = ''; updateHeaderUserZone(); renderPublicEvents(state.events); }
 
 function updateHeaderUserZone() {
   const zone = document.getElementById('header-user-zone');
@@ -3087,6 +3111,171 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
   el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); });
 });
 
+// ════════════════════════════════════════════════════
+//  APPLI SUR TÉLÉPHONE ET NOTIFICATIONS
+// ════════════════════════════════════════════════════
+const URL_NOTIFS = SUPABASE_URL + '/functions/v1/notifications';
+const URL_APPLI = 'https://faerieorga.github.io/evenements/';
+const GENRES_NOTIFS = [
+  ['missive', 'Nouvelles missives'],
+  ['date', 'Nouvelles dates, et changements des miennes'],
+  ['rappel', 'Rappel la veille de mes événements'],
+  ['message', "Messages de l'équipe"]
+];
+const dansUnCadre = window.self !== window.top; // la page intégrée au site faérie.fr
+const estIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const estInstallee = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const notifPossible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let inviteInstallation = null;
+
+if (!dansUnCadre && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker :', e));
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && 'ouvrir' in e.data) ouvrirDepuisNotification(e.data.ouvrir, true); });
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); inviteInstallation = e; });
+window.addEventListener('appinstalled', () => { inviteInstallation = null; });
+
+async function abonnementActuel() {
+  if (!notifPossible() || dansUnCadre) return null;
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(ok => setTimeout(() => ok(null), 3000))]);
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+function octetsDeCle(b64) {
+  const t = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(t, c => c.charCodeAt(0));
+}
+
+function ouvrirNotifications() {
+  openModal('modal-notifs');
+  dessinerNotifications();
+}
+async function dessinerNotifications() {
+  const zone = document.getElementById('notifs-contenu');
+  hideMsg('err-notifs');
+  if (dansUnCadre) {
+    zone.innerHTML = `<p>Les notifications arrivent avec l'appli Faérie. Ouvrez-la dans sa propre page, puis suivez les étapes.</p>
+      <a class="btn" style="text-decoration:none" href="${URL_APPLI}?ouvrir=notifications" target="_blank" rel="noopener">Ouvrir l'appli</a>`;
+    return;
+  }
+  if (estIphone && !estInstallee) {
+    zone.innerHTML = `<p>Sur iPhone, il faut d'abord installer l'appli :</p>
+      <ol><li>Dans Safari, touchez le bouton <b>Partager</b>.</li><li>Choisissez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvrez Faérie depuis sa nouvelle icône, connectez-vous et revenez ici.</li></ol>`;
+    return;
+  }
+  if (!notifPossible()) { zone.innerHTML = `<p>Ce navigateur ne permet pas les notifications. Essayez avec Chrome, ou mettez votre téléphone à jour.</p>`; return; }
+
+  const installer = inviteInstallation && !estInstallee ? `<button class="btn-ghost" onclick="installerAppli()">Installer l'appli</button>` : '';
+  if (!state.user) {
+    zone.innerHTML = `<p>Connectez-vous pour recevoir les notifications sur cet appareil.</p>
+      <div class="notifs-actions"><button class="btn" onclick="closeModal('modal-notifs'); openAuthModal()">Se connecter</button>${installer}</div>`;
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    zone.innerHTML = `<p>Les notifications sont bloquées pour Faérie. Autorisez-les dans les réglages du téléphone ou du navigateur, puis revenez ici.</p>`;
+    return;
+  }
+  zone.innerHTML = '<p>Un instant…</p>';
+  let genres = null;
+  try {
+    const ab = Notification.permission === 'granted' ? await abonnementActuel() : null;
+    if (ab) {
+      const { data, error } = await sb.rpc('mes_notifications', { p_endpoint: ab.endpoint });
+      if (error) throw error;
+      genres = data;
+    }
+  } catch (e) { console.error(e); showMsg('err-notifs', "Impossible de lire vos réglages pour l'instant."); }
+  const cases = GENRES_NOTIFS.map(([g, nom]) =>
+    `<label><input type="checkbox" value="${g}" ${!genres || genres.includes(g) ? 'checked' : ''} ${genres ? 'onchange="enregistrerChoixNotifs()"' : ''}>${nom}</label>`).join('');
+  zone.innerHTML = genres
+    ? `<p>✦ Activées sur cet appareil. Vous recevez :</p>${cases}
+       <div class="notifs-actions"><button class="btn-ghost" onclick="essayerNotification(this)">Envoyer un essai</button><button class="btn-ghost" onclick="desactiverNotifications()">Désactiver</button>${installer}</div>`
+    : `<p>Soyez prévenu sur cet appareil, même quand l'appli est fermée :</p>${cases}
+       <div class="notifs-actions"><button class="btn" onclick="activerNotifications(this)">Activer les notifications</button>${installer}</div>`;
+}
+const genresCoches = () => [...document.querySelectorAll('#notifs-contenu input:checked')].map(c => c.value);
+
+async function inscrireAppareil(ab, genres) {
+  const j = ab.toJSON();
+  const { error } = await sb.rpc('abonner_notifications', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_genres: genres });
+  if (error) throw error;
+}
+async function activerNotifications(btn) {
+  const genres = genresCoches();
+  hideMsg('err-notifs');
+  btn.disabled = true;
+  try {
+    // À demander en premier : les téléphones l'exigent juste après l'appui sur le bouton
+    if (await Notification.requestPermission() !== 'granted') { dessinerNotifications(); return; }
+    const rep = await fetch(URL_NOTIFS + '?cle=publique');
+    if (!rep.ok) throw new Error('fonction notifications : ' + rep.status);
+    const cle = octetsDeCle((await rep.json()).publique);
+    const reg = await navigator.serviceWorker.ready;
+    let ab = await reg.pushManager.getSubscription();
+    const ancienne = ab && ab.options.applicationServerKey && new Uint8Array(ab.options.applicationServerKey);
+    if (ancienne && String(ancienne) !== String(cle)) { await ab.unsubscribe(); ab = null; }
+    if (!ab) ab = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle });
+    await inscrireAppareil(ab, genres);
+    showToast('🔔 Notifications activées');
+    await dessinerNotifications();
+  } catch (e) {
+    console.error(e);
+    showMsg('err-notifs', "L'activation n'a pas marché (" + e.message + ').');
+    btn.disabled = false;
+  }
+}
+async function enregistrerChoixNotifs() {
+  try { await inscrireAppareil(await abonnementActuel(), genresCoches()); showToast('✦ Choix enregistré'); }
+  catch (e) { console.error(e); await dessinerNotifications(); showMsg('err-notifs', "Le choix n'a pas pu être enregistré."); }
+}
+async function desactiverNotifications(silencieux) {
+  try {
+    const ab = await abonnementActuel();
+    if (ab) { await sb.rpc('desabonner_notifications', { p_endpoint: ab.endpoint }); await ab.unsubscribe(); }
+  } catch (e) { console.error(e); }
+  if (!silencieux) { showToast('Notifications désactivées'); dessinerNotifications(); }
+}
+async function essayerNotification(btn) {
+  btn.disabled = true;
+  hideMsg('err-notifs');
+  try {
+    const { error } = await sb.rpc('tester_notifications');
+    if (error) throw error;
+    const rep = await fetch(URL_NOTIFS, { method: 'POST' });
+    if (!rep.ok) throw new Error('fonction notifications : ' + rep.status);
+    showToast("Essai envoyé, il arrive dans quelques secondes");
+  } catch (e) { console.error(e); showMsg('err-notifs', "L'essai n'est pas parti (" + e.message + ').'); }
+  setTimeout(() => { btn.disabled = false; }, 20000);
+}
+async function installerAppli() {
+  if (!inviteInstallation) return;
+  inviteInstallation.prompt();
+  await inviteInstallation.userChoice;
+  inviteInstallation = null;
+  dessinerNotifications();
+}
+
+// Un appui sur une notification mène au bon endroit
+async function ouvrirDepuisNotification(cible, recharger) {
+  if (!cible) return;
+  if (recharger) await Promise.all([loadPublicEvents(), loadAnnonces()]);
+  document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+  if (cible === 'notifications') { ouvrirNotifications(); return; }
+  if (cible === 'messages') {
+    if (state.user) { ouvrirEspaceJoueur(); showJoueurTab('messages', document.getElementById('jtab-messages')); } else openAuthModal();
+    return;
+  }
+  if (document.getElementById('public-screen').style.display === 'none') {
+    document.getElementById('joueur-screen').style.display = 'none';
+    const orga = document.getElementById('orga-screen');
+    if (orga) orga.style.display = 'none';
+    document.getElementById('public-screen').style.display = '';
+  }
+  if (cible.startsWith('date:')) {
+    const ev = (state.allEvents || []).find(e => String(e.id) === cible.slice(5));
+    if (ev) allerALaDate(ev.id);
+  } else { switchHomeTab('missives'); window.scrollTo({ top: 0 }); }
+}
+
   window.addEventListener('load', async () => {
   setTimeout(() => { const s = document.getElementById('search-input'); if(s) s.value=''; const o = document.getElementById('orga-search'); if(o) o.value=''; }, 500);
   try {
@@ -3098,6 +3287,8 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
   updateHeaderUserZone();
   await loadPublicEvents();
   await loadAnnonces();
+  const aOuvrir = new URLSearchParams(location.search).get('ouvrir');
+  if (aOuvrir) { history.replaceState(null, '', location.pathname); ouvrirDepuisNotification(aOuvrir); }
   try { await verifierNouveauxMessagesTaverne(); } catch(e) {}
 });
 
