@@ -6,9 +6,16 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { texte: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.titre || 'Faérie', {
-    body: d.texte || '', tag: d.tag || undefined, icon: 'icone.png', badge: 'badge.png', data: { cible: d.cible || '' }
-  }));
+  e.waitUntil((async () => {
+    await self.registration.showNotification(d.titre || 'Faérie', {
+      body: d.texte || '', tag: d.tag || undefined, renotify: !!d.tag, icon: 'icone.png', badge: 'badge.png', data: { cible: d.cible || '' }
+    });
+    // pastille rouge sur l'icône de l'appli, puis pastilles dans la page si elle est ouverte
+    try {
+      if (self.navigator.setAppBadge) await self.navigator.setAppBadge(Math.max(1, (await self.registration.getNotifications()).length));
+    } catch (err) {}
+    for (const p of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) p.postMessage({ nouveau: true });
+  })());
 });
 
 self.addEventListener('notificationclick', e => {
