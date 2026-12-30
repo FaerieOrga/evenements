@@ -2353,6 +2353,7 @@ async function envoyerMessageOrga() {
     const joueurDejaPrevenu = (count || 0) > 0;
 
     await sb.from('messages').insert({ user_id: state.currentOrgaUserId, auteur: 'orga', contenu, lu_orga: true, lu_joueur: false });
+    envoyerNotifs();
     document.getElementById('orga-msg-nouveau').value = '';
     await loadOrgaConversation(state.currentOrgaUserId);
     showToast('✦ Réponse envoyée !');
@@ -2441,6 +2442,7 @@ function updateHeaderUserZone() {
   const zone = document.getElementById('header-user-zone');
   if (state.user) {
         sb.rpc('noter_activite').then(() => {});
+    reprendreNotifications();
     const estAdmin = state.user.app_metadata?.is_admin === true;
     const boutonOrga = estAdmin
       ? `<button class="btn-ghost" style="border-color:#58abbc;color:#58abbc" onclick="entrerEspaceOrga()">⚔ Organisation</button>`
@@ -2825,9 +2827,6 @@ async function saveEvent() {
 // ==========================================
 
 async function openChatPublic() {
-  localStorage.setItem('faerie_chat_derniere_visite', new Date().toISOString());
-  if (document.getElementById('notif-chat-dot')) document.getElementById('notif-chat-dot').style.display = 'none';
-  
   openModal('modal-chat-public');
   
   // Gérer l'affichage : Cacher la saisie si non connecté
@@ -2846,10 +2845,11 @@ async function loadChatPublic() {
   const fil = document.getElementById('chat-public-fil');
   
   // On récupère les 50 derniers messages de la table
-  const { data, error } = await sb.from('chat_public')
+  const { data: recents, error } = await sb.from('chat_public')
     .select('*')
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(50);
+  const data = recents && [...recents].reverse(); // du plus ancien au plus récent
   
   if (error) { 
     fil.innerHTML = '<div class="msg-error" style="display:block">Erreur de connexion aux archives de la Taverne.</div>'; 
@@ -2891,6 +2891,10 @@ async function loadChatPublic() {
     `;
   }).join('');
   
+  // Tout est lu jusqu'au dernier message affiché
+  try { localStorage.setItem('faerie_chat_derniere_visite', data[data.length - 1].created_at); } catch (e) {}
+  document.getElementById('notif-chat-dot').style.display = 'none';
+
   // Scroller automatiquement tout en bas pour voir le dernier message
   fil.scrollTop = fil.scrollHeight;
 }
@@ -2906,6 +2910,8 @@ async function verifierNouveauxMessagesTaverne() {
   if (derniereVisite) {
     query = query.gt('created_at', derniereVisite);
   }
+  // Mes propres messages ne comptent pas
+  if (state.user) query = query.neq('user_id', state.user.id);
   
   const { count, error } = await query;
   
@@ -2942,6 +2948,7 @@ async function envoyerMessageChatPublic() {
   } else {
     // On vide la case et on recharge les messages
     input.value = '';
+    envoyerNotifs();
     await loadChatPublic();
 
     // ALERTE EMAIL POUR TOI SEUL — sauf si c'est toi qui postes
@@ -3150,7 +3157,8 @@ const GENRES_NOTIFS = [
   ['missive', 'Nouvelles missives'],
   ['date', 'Nouvelles dates, et changements des miennes'],
   ['rappel', 'Rappel la veille de mes événements'],
-  ['message', "Messages de l'équipe"]
+  ['message', "Messages de l'équipe"],
+  ['taverne', 'Messages dans La Taverne']
 ];
 const dansUnCadre = window.self !== window.top; // la page intégrée au site faérie.fr
 const estIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -3160,7 +3168,11 @@ let inviteInstallation = null;
 
 if (!dansUnCadre && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker :', e));
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data && 'ouvrir' in e.data) ouvrirDepuisNotification(e.data.ouvrir, true); });
+  navigator.serviceWorker.addEventListener('message', e => { 
+    if (!e.data) return;
+    if ('ouvrir' in e.data) ouvrirDepuisNotification(e.data.ouvrir, true);
+    else if (e.data.nouveau) rafraichirPastilles(true);
+  });
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); inviteInstallation = e; });
 window.addEventListener('appinstalled', () => { inviteInstallation = null; });
@@ -3228,6 +3240,24 @@ async function inscrireAppareil(ab, genres) {
   const j = ab.toJSON();
   const { error } = await sb.rpc('abonner_notifications', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_genres: genres });
   if (error) throw error;
+  retenirNotifs(genres);
+}
+// Choix retenus sur l'appareil pour chaque compte : après une déconnexion, les notifications reprennent à la reconnexion
+const cleNotifs = () => 'faerie_notifs_' + state.user.id;
+function retenirNotifs(genres) {
+  try { if (genres) localStorage.setItem(cleNotifs(), JSON.stringify(genres)); else localStorage.removeItem(cleNotifs()); } catch (e) {}
+}
+async function reprendreNotifications() {
+  if (!state.user || dansUnCadre || !notifPossible() || Notification.permission !== 'granted') return;
+  let genres = null;
+  try { genres = JSON.parse(localStorage.getItem(cleNotifs())); } catch (e) {}
+  if (!genres) return;
+  try {
+    if (await abonnementActuel()) return;
+    const cle = octetsDeCle((await (await fetch(URL_NOTIFS + '?cle=publique')).json()).publique);
+    const reg = await navigator.serviceWorker.ready;
+    await inscrireAppareil(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle }), genres);
+  } catch (e) { console.warn('Reprise des notifications :', e); }
 }
 async function activerNotifications(btn) {
   const genres = genresCoches();
@@ -3260,7 +3290,15 @@ async function enregistrerChoixNotifs() {
 async function desactiverNotifications(silencieux) {
   try {
     const ab = await abonnementActuel();
-    if (ab) { await sb.rpc('desabonner_notifications', { p_endpoint: ab.endpoint }); await ab.unsubscribe(); }
+    if (silencieux !== true) retenirNotifs(null);
+    if (ab) {
+      if (silencieux === true) {
+        const { data } = await sb.rpc('mes_notifications', { p_endpoint: ab.endpoint });
+        if (data) retenirNotifs(data);
+      }
+      await sb.rpc('desabonner_notifications', { p_endpoint: ab.endpoint });
+      await ab.unsubscribe();
+    }
   } catch (e) { console.error(e); }
   if (!silencieux) { showToast('Notifications désactivées'); dessinerNotifications(); }
 }
@@ -3284,12 +3322,41 @@ async function installerAppli() {
   dessinerNotifications();
 }
 
+// Fait partir tout de suite ce qui vient d'être publié (sinon la minuterie s'en charge dans la minute)
+function envoyerNotifs() { fetch(URL_NOTIFS, { method: 'POST', keepalive: true }).catch(() => {}); }
+
+// Sur téléphone, l'appli rouverte ne se recharge pas : on revérifie les pastilles à chaque retour
+async function rafraichirPastilles(garderNotif) {
+  if (document.visibilityState !== 'visible') return;
+  effacerPastilleIcone(garderNotif === true); // une notification qui vient d'arriver reste affichée
+  try {
+    if (document.getElementById('modal-chat-public').classList.contains('open')) await loadChatPublic();
+    else await verifierNouveauxMessagesTaverne();
+    await checkNouveauxMessages();
+    const p = document.getElementById('header-notif-dot');
+    if (p) p.style.display = document.getElementById('notif-msg-dot').style.display;
+  } catch (e) { console.warn('Pastilles :', e); }
+}
+// La pastille sur l'icône de l'appli disparaît dès qu'on l'ouvre
+async function effacerPastilleIcone(garderNotif) {
+  if (dansUnCadre) return;
+  try {
+    if (navigator.clearAppBadge) await navigator.clearAppBadge();
+    if (garderNotif) return;
+    const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+    if (reg && reg.getNotifications) (await reg.getNotifications()).forEach(n => n.close());
+  } catch (e) { console.warn('Pastille :', e); }
+}
+document.addEventListener('visibilitychange', rafraichirPastilles);
+window.addEventListener('pageshow', e => { if (e.persisted) rafraichirPastilles(); else effacerPastilleIcone(); });
+
 // Un appui sur une notification mène au bon endroit
 async function ouvrirDepuisNotification(cible, recharger) {
   if (!cible) return;
   if (recharger) await Promise.all([loadPublicEvents(), loadAnnonces()]);
   document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
   if (cible === 'notifications') { ouvrirNotifications(); return; }
+  if (cible === 'taverne') { openChatPublic(); return; }
   if (cible === 'messages') {
     if (state.user) { ouvrirEspaceJoueur(); showJoueurTab('messages', document.getElementById('jtab-messages')); } else openAuthModal();
     return;
@@ -3586,6 +3653,8 @@ async function sauvegarderMissive() {
       // NOUVELLE MISSIVE
       const { error } = await sb.from('annonces').insert({ titre, contenu, auteur_nom, ...lien });
       if (error) throw error;
+
+      envoyerNotifs();
 
       // On n'envoie les emails QU'À LA CRÉATION
       const { data: profils } = await sb.from('profils').select('email');
