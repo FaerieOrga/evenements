@@ -395,6 +395,21 @@ input:-webkit-autofill:focus {
 }
 .filter-bar input, .filter-bar select { flex: 1; min-width: 140px; max-width: 260px; }
 
+/* ── MISSIVE LIÉE À UNE DATE ── */
+.missive-liee { cursor: pointer; transition: box-shadow 0.2s; }
+.missive-liee:hover { box-shadow: 0 6px 18px rgba(0,0,0,0.12) !important; }
+.missive-date {
+  display: block; width: 100%; margin: 0 0 12px; padding: 10px 14px; text-align: left; cursor: pointer;
+  background: #eaf6f8; border: 1px solid #58abbc; border-radius: 6px; color: var(--ink);
+  font-family: 'Crimson Text', serif; font-size: 1rem; line-height: 1.35;
+}
+.missive-date:hover { background: #d8eef2; }
+.missive-date b { display: block; }
+.missive-date .aller { color: #2b7180; text-decoration: underline; }
+@keyframes date-visee { 0%, 70% { box-shadow: 0 0 0 4px #58abbc; } 100% { box-shadow: 0 0 0 4px transparent; } }
+.event-card { scroll-margin-top: 16px; }
+.event-card.visee { animation: date-visee 3s ease-out; }
+
 /* ── CARTES ÉVÉNEMENTS ── */
 .events-grid { display: flex; flex-direction: column; gap: 18px; }
 .event-card {
@@ -1416,6 +1431,7 @@ input:-webkit-autofill:focus {
     <div class="form-group"><label>Titre de l'annonce</label><input type="text" id="m-titre" placeholder="Oyez, oyez !"></div>
     <div class="form-group"><label>Auteur</label><input type="text" id="m-auteur" placeholder="L'équipe Orga"></div>
     <div class="form-group"><label>Message</label><textarea id="m-contenu" placeholder="Votre annonce pour les joueurs..."></textarea></div>
+    <div class="form-group"><label>Date liée (facultatif)</label><select id="m-event"><option value="">Aucune date</option></select></div>
     <button class="btn btn-full" style="background:#58abbc; margin-top:10px" onclick="sauvegarderMissive()">Publier sur le site</button>
     <div class="msg-error" id="err-missive"></div>
   </div>
@@ -1611,6 +1627,7 @@ async function loadPublicEvents() {
       state.mesNonDispos = (nondispo || []).map(i => i.event_id);
     }
     renderPublicEvents(state.events);
+    majLiensMissives();
   } catch(e) { 
     console.error(e);
     if (grid) grid.innerHTML = `<div class="empty-state">Erreur de chargement.</div>`;
@@ -1669,7 +1686,7 @@ function renderPublicEvents(list) {
     <button class="btn-ghost" onclick="handleNonDispoClick('${ev.id}', '${ev.titre.replace(/'/g,"\\'")}')">❌ Pas dispo</button>`;
 }
     return `
-    <div class="event-card">
+    <div class="event-card" data-event-id="${ev.id}">
       <div class="event-card-header"><div class="event-card-titre">${ev.titre}</div><div class="event-card-type">${ev.type || '—'}</div></div>
       <div class="event-card-body">
         <div class="event-info-item"><span class="event-info-label">Début</span><span class="event-info-val"> ${debut}</span></div>
@@ -3014,6 +3031,71 @@ async function supprimerCompteJoueur() {
 // ════════════════════════════════════════════════════
 //  MISSIVES ORGA
 // ════════════════════════════════════════════════════
+function htmlMissive(a) {
+  return `
+      <div class="missive"${a.event_id ? ` data-vers-event="${echapperHtml(a.event_id)}"` : ''} style="background: white; padding: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #58abbc; position: relative;">
+        <h3 style="margin: 0 0 8px 0; font-size: 1.05rem; color: var(--ink); font-family: 'Cinzel', serif;">${a.titre}</h3>
+        <p style="margin: 0 0 12px 0; font-size: 0.9rem; color: #475569; line-height: 1.5; white-space: pre-wrap;">${a.contenu}</p>
+        <div style="font-size: 0.75rem; color: var(--ink-light); text-align: right; border-top: 1px dashed var(--border); padding-top: 8px;">
+          Par <b>${a.auteur_nom}</b> le ${new Date(a.date_creation).toLocaleDateString('fr-FR')}
+        </div>
+      </div>`;
+}
+
+// Les missives et les dates se chargent chacune de leur côté : on relie dès que les deux sont là.
+function majLiensMissives() {
+  if (!state.allEvents) return;
+  document.querySelectorAll('.missive[data-vers-event]:not(.missive-liee)').forEach(carte => {
+    const ev = state.allEvents.find(e => String(e.id) === carte.dataset.versEvent);
+    if (!ev) return;
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'missive-date';
+    bouton.innerHTML = `<b>📅 ${echapperHtml(ev.titre)}</b>${ev.date_debut ? echapperHtml(formatDatetime(ev.date_debut)) + ' · ' : ''}<span class="aller">Voir la date</span>`;
+    carte.insertBefore(bouton, carte.lastElementChild);
+    carte.classList.add('missive-liee');
+    carte.addEventListener('click', e => {
+      if (e.target.closest('a')) return;
+      if (!e.target.closest('.missive-date') && String(window.getSelection())) return; // on copie du texte
+      allerALaDate(ev.id);
+    });
+  });
+}
+
+function allerALaDate(eventId) {
+  // Une date passée n'est plus dans la liste : on ouvre sa fiche.
+  if (!state.events.some(e => e.id === eventId)) { ouvrirDetailEvenement(eventId); return; }
+  document.getElementById('search-input').value = '';
+  document.getElementById('filter-type').value = '';
+  renderPublicEvents(state.events);
+  switchHomeTab('dates');
+  const carte = [...document.querySelectorAll('#public-events-grid .event-card')].find(c => c.dataset.eventId === String(eventId));
+  if (!carte) return;
+  const doux = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  carte.scrollIntoView({ behavior: doux ? 'smooth' : 'auto', block: 'start' });
+  carte.classList.add('visee');
+  setTimeout(() => carte.classList.remove('visee'), 3000);
+}
+
+// Remplit la liste « Date liée » : les dates à venir, plus celle déjà choisie si elle est passée.
+async function remplirDatesMissive(choisie) {
+  const liste = document.getElementById('m-event');
+  liste.innerHTML = '<option value="">Aucune date</option>';
+  liste.disabled = true;
+  const { data, error } = await sb.from('evenements').select('id, titre, date_debut').order('date_debut', { ascending: true });
+  if (error) throw error;
+  const jour = new Date(); jour.setHours(0, 0, 0, 0);
+  state.datesMissive = data || [];
+  liste.innerHTML += state.datesMissive
+    .filter(ev => !ev.date_debut || new Date(ev.date_debut) >= jour || String(ev.id) === String(choisie ?? ''))
+    .map(ev => `<option value="${echapperHtml(ev.id)}">${ev.date_debut ? new Date(ev.date_debut).toLocaleDateString('fr-FR') + ' – ' : ''}${echapperHtml(ev.titre)}</option>`).join('');
+  liste.value = choisie == null ? '' : String(choisie);
+  liste.disabled = false;
+}
+function ouvrirListeDates(choisie) {
+  remplirDatesMissive(choisie).catch(e => { console.error(e); showMsg('err-missive', "La liste des dates n'a pas pu être chargée. La date liée ne sera pas modifiée."); });
+}
+
 async function loadAnnonces() {
   const container = document.getElementById('annonces-container');
   if (!container) return;
@@ -3028,15 +3110,8 @@ async function loadAnnonces() {
       return;
     }
     
-    container.innerHTML = data.map(a => `
-      <div style="background: white; padding: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #58abbc; position: relative;">
-        <h3 style="margin: 0 0 8px 0; font-size: 1.05rem; color: var(--ink); font-family: 'Cinzel', serif;">${a.titre}</h3>
-        <p style="margin: 0 0 12px 0; font-size: 0.9rem; color: #475569; line-height: 1.5; white-space: pre-wrap;">${a.contenu}</p>
-        <div style="font-size: 0.75rem; color: var(--ink-light); text-align: right; border-top: 1px dashed var(--border); padding-top: 8px;">
-          Par <b>${a.auteur_nom}</b> le ${new Date(a.date_creation).toLocaleDateString('fr-FR')}
-        </div>
-      </div>
-    `).join('');
+    container.innerHTML = data.map(htmlMissive).join('');
+    majLiensMissives();
 
     // On affiche le bouton "Voir plus" seulement s'il y a potentiellement plus de missives
     const btnPlus = document.getElementById('btn-plus-missives');
@@ -3060,15 +3135,8 @@ async function chargerPlusMissives() {
       return;
     }
 
-    container.insertAdjacentHTML('beforeend', data.map(a => `
-      <div style="background: white; padding: 15px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-left: 4px solid #58abbc; position: relative;">
-        <h3 style="margin: 0 0 8px 0; font-size: 1.05rem; color: var(--ink); font-family: 'Cinzel', serif;">${a.titre}</h3>
-        <p style="margin: 0 0 12px 0; font-size: 0.9rem; color: #475569; line-height: 1.5; white-space: pre-wrap;">${a.contenu}</p>
-        <div style="font-size: 0.75rem; color: var(--ink-light); text-align: right; border-top: 1px dashed var(--border); padding-top: 8px;">
-          Par <b>${a.auteur_nom}</b> le ${new Date(a.date_creation).toLocaleDateString('fr-FR')}
-        </div>
-      </div>
-    `).join(''));
+    container.insertAdjacentHTML('beforeend', data.map(htmlMissive).join(''));
+    majLiensMissives();
 
     state.missivesAffichees += data.length;
 
@@ -3092,7 +3160,7 @@ async function loadOrgaMissives() {
   tbody.innerHTML = data.map(m => `
     <tr>
       <td>${new Date(m.date_creation).toLocaleDateString('fr-FR')}</td>
-      <td><strong>${m.titre}</strong></td>
+      <td><strong>${m.titre}</strong>${m.event_id ? ' <span title="Liée à une date">📅</span>' : ''}</td>
       <td>${m.auteur_nom}</td>
       <td>
         <button class="btn btn-sm" onclick="openModalEditMissive('${m.id}')">MODIFIER</button>
@@ -3108,6 +3176,7 @@ function ouvrirModaleMissive() {
   document.getElementById('m-auteur').value = 'L\'équipe Orga';
   document.getElementById('m-contenu').value = '';
   hideMsg('err-missive');
+  ouvrirListeDates(null);
   openModal('modal-missive');
 }
 
@@ -3138,6 +3207,7 @@ function openModalEditMissive(id) {
   document.getElementById('m-auteur').value = m.auteur_nom;
   document.getElementById('m-contenu').value = m.contenu;
   hideMsg('err-missive');
+  ouvrirListeDates(m.event_id);
   openModal('modal-missive');
 }
 
@@ -3152,16 +3222,22 @@ async function sauvegarderMissive() {
     showMsg('err-missive', 'Le titre et le message sont obligatoires.'); return; 
   }
 
+  // Si la liste des dates n'est pas chargée, on ne touche pas au lien existant.
+  const listeDates = document.getElementById('m-event');
+  const evLie = listeDates.value ? (state.datesMissive || []).find(e => String(e.id) === listeDates.value) : null;
+  const avant = id ? (state.orgaMissives.find(x => String(x.id) === id) || {}).event_id : null;
+  const lien = !listeDates.disabled && String(evLie ? evLie.id : '') !== String(avant ?? '') ? { event_id: evLie ? evLie.id : null } : {};
+
   try {
     showToast(id ? 'Modification...' : 'Publication...');
     
     if (id) {
       // MISE À JOUR
-      const { error } = await sb.from('annonces').update({ titre, contenu, auteur_nom }).eq('id', id);
+      const { error } = await sb.from('annonces').update({ titre, contenu, auteur_nom, ...lien }).eq('id', id);
       if (error) throw error;
     } else {
       // NOUVELLE MISSIVE
-      const { error } = await sb.from('annonces').insert({ titre, contenu, auteur_nom });
+      const { error } = await sb.from('annonces').insert({ titre, contenu, auteur_nom, ...lien });
       if (error) throw error;
 
       // On n'envoie les emails QU'À LA CRÉATION
@@ -3175,6 +3251,7 @@ async function sauvegarderMissive() {
             <div style="background: #f8fafc; padding: 15px; border-left: 4px solid #58abbc; font-style: italic; margin: 15px 0;">
               ${contenu.replace(/\n/g, '<br>')}
             </div>
+            ${evLie ? `<p>📅 <b>${echapperHtml(evLie.titre)}</b>${evLie.date_debut ? '<br>' + formatDatetime(evLie.date_debut) : ''}</p>` : ''}
             <p><a href="https://www.xn--farie-csa.fr/%C3%A9v%C3%A9nements" style="display: inline-block; background: #58abbc; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">Lire et répondre sur le site</a></p>
           </div>`;
         for (const p of profils) {
@@ -3189,7 +3266,9 @@ async function sauvegarderMissive() {
     await loadOrgaMissives(); // Maj onglet
   } catch (err) {
     console.error(err);
-    showMsg('err-missive', "Erreur lors de la sauvegarde.");
+    showMsg('err-missive', err && err.code === 'PGRST204'
+      ? "Il manque l'ajout dans Supabase : lance le fichier lien-missive-date.sql."
+      : "Erreur lors de la sauvegarde.");
   }
 }
 
