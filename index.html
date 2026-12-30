@@ -1000,6 +1000,62 @@ input:-webkit-autofill:focus {
     box-shadow: none;
   }
 }
+
+/* ── DATES PASSÉES ── */
+#dates-passees { margin-top: 18px; text-align: center; }
+.lien-discret {
+  background: none; border: none; cursor: pointer; padding: 12px; color: #64748b;
+  font-family: 'Crimson Text', serif; font-size: 1rem; text-decoration: underline;
+}
+.lien-discret:hover { color: var(--ink); }
+.liste-passees { text-align: left; }
+.date-passee {
+  display: grid; grid-template-columns: 6.2em 1fr; gap: 2px 12px; width: 100%; padding: 11px 4px; text-align: left; cursor: pointer;
+  background: none; border: none; border-top: 1px solid #d5dee6; color: var(--ink);
+  font-family: 'Crimson Text', serif; font-size: 1.05rem; line-height: 1.3;
+}
+.date-passee:hover { background: rgba(255,255,255,0.7); }
+.date-passee span { color: #64748b; }
+.date-passee small { grid-column: 2; color: #64748b; font-size: 0.95rem; }
+#filtre-actif { text-align: center; margin-top: 12px; color: #64748b; }
+.tete-accueil { display: none; }
+
+/* ── TÉLÉPHONE : Missives et Dates toujours visibles, le reste dans un menu ── */
+@media (max-width: 900px) {
+  #public-screen .parchment { overflow: visible; padding: 8px 16px 24px; }
+  #public-screen .parchment::before, #public-screen .parchment::after { display: none; }
+  .tete-accueil {
+    display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin-bottom: 6px;
+    font-family: 'Cinzel', serif; font-size: 1.05rem; font-weight: 700; letter-spacing: 1.5px; color: var(--ink);
+  }
+  #btn-menu-accueil { display: grid; place-items: center; position: relative; width: 48px; height: 48px; margin-right: -10px; background: none; border: none; cursor: pointer; }
+  .traits, .traits::before, .traits::after { display: block; width: 22px; height: 2px; background: var(--ink); border-radius: 1px; }
+  .traits { position: relative; }
+  .traits::before, .traits::after { content: ''; position: absolute; left: 0; }
+  .traits::before { top: -7px; } .traits::after { top: 7px; }
+  [aria-expanded="true"] .traits { background: none; }
+  [aria-expanded="true"] .traits::before { top: 0; transform: rotate(45deg); }
+  [aria-expanded="true"] .traits::after { top: 0; transform: rotate(-45deg); }
+  #notif-menu-dot { top: 8px; right: 6px; }
+
+  /* replié par défaut ; déplié, il garde sa présentation habituelle au-dessus des onglets */
+  #menu-accueil { display: none; }
+  #menu-accueil.ouvert { display: block; }
+  #menu-accueil .titre-accueil { display: none; }
+  #menu-accueil .ligne-compte { margin-bottom: 14px !important; }
+  #menu-accueil button { min-height: 44px; }
+  #home-mobile-tabs { position: sticky; top: 0; z-index: 50; padding-top: 8px; background: #fff; }
+
+  /* une seule épaisseur de cadre autour des textes */
+  #public-screen .missives-col, #public-screen .dates-col { padding: 0 !important; border: none !important; background: none !important; }
+  #public-screen .missives-col > div:first-child, #public-screen .dates-col > div:first-child { display: none; }
+  .event-card { scroll-margin-top: 72px; }
+}
+@media (max-width: 600px) {
+  .site-header { padding: 18px 0 16px; }
+  .site-title { font-size: 1.45rem; }
+  .site-subtitle { font-size: 0.95rem; }
+}
   
 </style>
 </head>
@@ -1013,8 +1069,13 @@ input:-webkit-autofill:focus {
     </div>
     
     <div class="parchment">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">
-        <div style="font-family:'Cinzel',serif;font-size:1.15rem;font-weight:700;letter-spacing:2px;color:var(--ink)">Événements à venir</div>
+      <div class="tete-accueil">
+        <div>Événements à venir</div>
+        <button type="button" id="btn-menu-accueil" aria-label="Menu" aria-expanded="false" aria-controls="menu-accueil" onclick="basculerMenuAccueil()"><span class="traits" aria-hidden="true"></span><span class="notif-dot" id="notif-menu-dot" style="display:none"></span></button>
+      </div>
+      <div id="menu-accueil">
+      <div class="ligne-compte" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+        <div class="titre-accueil" style="font-family:'Cinzel',serif;font-size:1.15rem;font-weight:700;letter-spacing:2px;color:var(--ink)">Événements à venir</div>
         <div id="header-user-zone"></div>
       </div>
       <div class="filter-bar">
@@ -1046,6 +1107,7 @@ input:-webkit-autofill:focus {
           <span class="notif-dot" id="notif-chat-dot" style="display:none; top: -4px; right: -4px;"></span>
         </button>
       </div>
+      </div>
       <div class="mobile-tabs" id="home-mobile-tabs">
         <button class="active" onclick="switchHomeTab('missives')">📜 Missives</button>
         <button onclick="switchHomeTab('dates')">📅 Dates</button>
@@ -1072,6 +1134,8 @@ input:-webkit-autofill:focus {
           <div class="events-grid" id="public-events-grid">
             <div class="empty-state">Chargement des événements…</div>
           </div>
+          <div id="filtre-actif" style="display:none"></div>
+          <div id="dates-passees"></div>
         </div>
       </div>
       </div>
@@ -1501,8 +1565,8 @@ input:-webkit-autofill:focus {
     <button class="modal-close" onclick="closeModal('modal-event-detail')">✕</button>
     <div id="modal-event-detail-content">
       </div>
-    <div style="text-align: center; margin-top: 20px;">
-      <button class="btn" onclick="closeModal('modal-event-detail'); window.scrollTo({top: document.getElementById('main-home-layout').offsetTop, behavior: 'smooth'});">
+    <div id="detail-vers-accueil" style="text-align: center; margin-top: 20px;">
+      <button class="btn" onclick="closeModal('modal-event-detail'); allerALaDate(state.detailEventId);">
         Voir sur l'accueil pour s'inscrire
       </button>
     </div>
@@ -1627,6 +1691,9 @@ async function loadPublicEvents() {
       state.mesNonDispos = (nondispo || []).map(i => i.event_id);
     }
     renderPublicEvents(state.events);
+    majFiltreActif(state.events.length);
+    if (document.getElementById('search-input').value || document.getElementById('filter-type').value) filterEvents();
+    renderDatesPassees(state.passeesAffichees || 0);
     majLiensMissives();
   } catch(e) { 
     console.error(e);
@@ -1637,11 +1704,66 @@ async function loadPublicEvents() {
 function filterEvents() {
   const q = document.getElementById('search-input').value.toLowerCase();
   const type = document.getElementById('filter-type').value;
-  renderPublicEvents(state.events.filter(ev =>
+  const liste = state.events.filter(ev =>
     (!q || ev.titre.toLowerCase().includes(q) || (ev.lieu || '').toLowerCase().includes(q)) &&
     (!type || ev.type === type)
-  ));
+  );
+  renderPublicEvents(liste);
+  majFiltreActif(liste.length);
+  if (q || type) switchHomeTab('dates'); // sur téléphone, on montre le résultat
 }
+
+// Rappelle qu'un filtre est posé, puisque la recherche peut être repliée
+function majFiltreActif(nb) {
+  const filtre = document.getElementById('search-input').value || document.getElementById('filter-type').value;
+  const zone = document.getElementById('filtre-actif');
+  zone.style.display = filtre ? '' : 'none';
+  if (filtre) zone.innerHTML = `${nb} date${nb > 1 ? 's' : ''} sur ${state.events.length} · <button type="button" class="lien-discret" style="padding:12px 0" onclick="effacerFiltre()">Tout afficher</button>`;
+}
+function effacerFiltre() {
+  document.getElementById('search-input').value = '';
+  document.getElementById('filter-type').value = '';
+  filterEvents();
+}
+
+// ── MENU DU TÉLÉPHONE ──
+function basculerMenuAccueil(ouvrir) {
+  const menu = document.getElementById('menu-accueil');
+  const ouvert = menu.classList.toggle('ouvert', ouvrir);
+  const btn = document.getElementById('btn-menu-accueil');
+  btn.setAttribute('aria-expanded', ouvert);
+  btn.setAttribute('aria-label', ouvert ? 'Fermer le menu' : 'Menu');
+  majPastilleMenu();
+}
+// La pastille rouge reste visible sur le bouton quand le menu est fermé
+function majPastilleMenu() {
+  const menu = document.getElementById('menu-accueil');
+  const nouveau = ['notif-chat-dot', 'header-notif-dot'].some(id => { const p = document.getElementById(id); return p && p.style.display !== 'none'; });
+  document.getElementById('notif-menu-dot').style.display = nouveau && !menu.classList.contains('ouvert') ? '' : 'none';
+}
+document.getElementById('menu-accueil').addEventListener('click', e => { if (e.target.closest('button')) basculerMenuAccueil(false); });
+document.getElementById('search-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); basculerMenuAccueil(false); } });
+document.getElementById('filter-type').addEventListener('change', () => basculerMenuAccueil(false));
+new MutationObserver(majPastilleMenu).observe(document.getElementById('menu-accueil'), { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+
+// ── DATES PASSÉES ──
+function renderDatesPassees(nb) {
+  const zone = document.getElementById('dates-passees');
+  const passees = (state.allEvents || []).filter(ev => ev.date_debut && !state.events.some(e => e.id === ev.id)).reverse();
+  state.passeesAffichees = nb;
+  if (!passees.length) { zone.innerHTML = ''; return; }
+  if (!nb) { zone.innerHTML = '<button type="button" class="lien-discret" aria-expanded="false" onclick="renderDatesPassees(12)">Voir les dates passées</button>'; return; }
+  zone.innerHTML = `<button type="button" class="lien-discret" aria-expanded="true" onclick="renderDatesPassees(0)">Masquer les dates passées</button>
+    <div class="liste-passees">${passees.slice(0, nb).map(ev => `
+      <button type="button" class="date-passee" data-passee="${echapperHtml(ev.id)}"><span>${new Date(ev.date_debut).toLocaleDateString('fr-FR')}</span>${echapperHtml(ev.titre)}<small>${echapperHtml(ev.type || '')}</small></button>`).join('')}
+    </div>
+    ${passees.length > nb ? `<button type="button" class="lien-discret" onclick="renderDatesPassees(${nb + 20})">En voir plus</button>` : ''}`;
+}
+document.getElementById('dates-passees').addEventListener('click', e => {
+  const ligne = e.target.closest('[data-passee]');
+  const ev = ligne && state.allEvents.find(x => String(x.id) === ligne.dataset.passee);
+  if (ev) ouvrirDetailEvenement(ev.id);
+});
 
 function renderPublicEvents(list) {
   const grid = document.getElementById('public-events-grid');
@@ -2903,6 +3025,8 @@ function renderCalendrier() {
 
   // ⚡ LA MAGIE EST ICI : On ferme le calendrier pour laisser la place !
   closeModal('modal-calendrier');
+  state.detailEventId = ev.id;
+  document.getElementById('detail-vers-accueil').style.display = state.events.some(e => e.id === ev.id) ? '' : 'none';
 
   const content = document.getElementById('modal-event-detail-content');
   const debut = ev.date_debut ? formatDatetime(ev.date_debut) : '—'; 
@@ -3068,6 +3192,8 @@ function allerALaDate(eventId) {
   document.getElementById('search-input').value = '';
   document.getElementById('filter-type').value = '';
   renderPublicEvents(state.events);
+  majFiltreActif(state.events.length);
+  basculerMenuAccueil(false);
   switchHomeTab('dates');
   const carte = [...document.querySelectorAll('#public-events-grid .event-card')].find(c => c.dataset.eventId === String(eventId));
   if (!carte) return;
