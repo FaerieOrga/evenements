@@ -15,7 +15,7 @@
         /* Formulaire */
         .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; margin-bottom: 30px; }
         label { display: block; font-weight: bold; margin-bottom: 8px; }
-        input, textarea { width: 100%; padding: 12px; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 15px; font-family: inherit; font-size: 1rem; box-sizing: border-box; }
+        input, textarea, select { width: 100%; padding: 12px; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 15px; font-family: inherit; font-size: 1rem; box-sizing: border-box; }
         button { background: var(--teal); color: white; border: none; padding: 12px 25px; border-radius: 6px; cursor: pointer; font-weight: bold; font-family: 'Cinzel'; width: 100%; transition: 0.3s; }
         button:hover { background: #468a99; transform: translateY(-2px); }
 
@@ -47,6 +47,8 @@
             <input type="text" id="m-auteur" placeholder="Ex: Elara">
             <label>Contenu du message</label>
             <textarea id="m-contenu" rows="5" placeholder="Écrivez votre parchemin ici..."></textarea>
+            <label for="m-event">Date liée (facultatif)</label>
+            <select id="m-event"><option value="">Aucune date</option></select>
             <button onclick="publierMissive()">✦ Diffuser la missive</button>
         </div>
 
@@ -67,6 +69,7 @@
             if (session && session.user.app_metadata && session.user.app_metadata.is_admin === true) {
                 document.getElementById('admin-content').style.display = 'block';
                 loadAnnoncesAdmin();
+                chargerDates();
             } else {
                 document.getElementById('admin-lock').style.display = 'block';
             }
@@ -90,20 +93,32 @@
             }
         }
 
+        // Dates à venir, pour lier la missive à l'une d'elles
+        async function chargerDates() {
+            const jour = new Date(); jour.setHours(0, 0, 0, 0);
+            const { data } = await sb.from('evenements').select('id, titre, date_debut').order('date_debut', { ascending: true });
+            const liste = document.getElementById('m-event');
+            (data || []).filter(ev => !ev.date_debut || new Date(ev.date_debut) >= jour).forEach(ev => {
+                liste.add(new Option((ev.date_debut ? new Date(ev.date_debut).toLocaleDateString('fr-FR') + ' – ' : '') + ev.titre, ev.id));
+            });
+        }
+
         // 3. PUBLIER
         async function publierMissive() {
             const titre = document.getElementById('m-titre').value;
             const auteur_nom = document.getElementById('m-auteur').value;
             const contenu = document.getElementById('m-contenu').value;
+            const event_id = document.getElementById('m-event').value;
 
             if (!titre || !contenu) return alert("Le titre et le contenu sont requis !");
 
-            const { error } = await sb.from('annonces').insert({ titre, auteur_nom, contenu });
+            const { error } = await sb.from('annonces').insert({ titre, auteur_nom, contenu, ...(event_id ? { event_id } : {}) });
             
             if (!error) {
                 alert("✦ Missive envoyée dans les royaumes !");
                 document.getElementById('m-titre').value = '';
                 document.getElementById('m-contenu').value = '';
+                document.getElementById('m-event').value = '';
                 loadAnnoncesAdmin();
             } else {
                 alert("Erreur : " + error.message);
