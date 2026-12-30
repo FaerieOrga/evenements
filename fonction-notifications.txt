@@ -1,0 +1,67 @@
+// Edge Function « notifications » : page Événements de Faérie
+// Appelée par la minuterie Supabase quand il y a quelque chose à envoyer.
+// GET ?cle=publique : renvoie la clé publique dont la page a besoin pour abonner un appareil.
+// L'appeler de l'extérieur ne fait qu'envoyer ce qui était déjà prévu, une seule fois.
+import { createClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+const json = (c: unknown, s = 200) =>
+  new Response(JSON.stringify(c), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// Clés créées au premier appel, puis toujours les mêmes
+async function cles() {
+  const lire = () => admin.from("push_cles").select("publique, privee").eq("id", 1).maybeSingle();
+  let { data, error } = await lire();
+  if (error) throw new Error(error.message);
+  if (!data) {
+    const k = webpush.generateVAPIDKeys();
+    await admin.from("push_cles").insert({ id: 1, publique: k.publicKey, privee: k.privateKey });
+    ({ data, error } = await lire());
+    if (!data) throw new Error(error?.message ?? "clés introuvables");
+  }
+  return data;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const k = await cles();
+    if (new URL(req.url).searchParams.get("cle") === "publique") return json({ publique: k.publique });
+    webpush.setVapidDetails("https://faerieorga.github.io/evenements/", k.publique, k.privee);
+
+    const { data, error } = await admin.rpc("push_a_envoyer");
+    if (error) throw new Error(error.message);
+    const envois = data ?? [];
+    let envoyes = 0;
+    for (let i = 0; i < envois.length; i += 25) {
+      await Promise.all(envois.slice(i, i + 25).map(async (n) => {
+        try {
+          await webpush.sendNotification(
+            { endpoint: n.endpoint, keys: { p256dh: n.p256dh, auth: n.auth } },
+            JSON.stringify({ titre: n.titre, texte: n.texte, cible: n.cible, tag: n.tag }),
+            { TTL: 86400, timeout: 10000 },
+          );
+          envoyes++;
+        } catch (e) {
+          const code = (e as { statusCode?: number }).statusCode;
+          // appareil désabonné ou appli supprimée
+          if (code === 404 || code === 410) await admin.from("push_abonnements").delete().eq("endpoint", n.endpoint);
+          else console.error("envoi", code, (e as Error).message);
+        }
+      }));
+    }
+    return json({ envoyes });
+  } catch (e) {
+    console.error(e);
+    return json({ erreur: (e as Error).message }, 500);
+  }
+});

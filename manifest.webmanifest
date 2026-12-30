@@ -1,0 +1,15 @@
+{
+  "name": "Faérie : événements",
+  "short_name": "Faérie",
+  "description": "Les dates et les missives de l'association Faérie",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#58abbc",
+  "theme_color": "#58abbc",
+  "icons": [
+    { "src": "icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icone-mobile.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
